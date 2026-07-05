@@ -1,8 +1,8 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
-from datetime import datetime
+import datetime
 
 app = FastAPI()
 
@@ -37,7 +37,8 @@ class TaskStatusUpdateSchema(BaseModel):
     status: str
 
 @app.exception_handler(RequestValidationError)
-async def validation_exception_handler(request: Request, exc: RequestValidationError):
+async def validation_error_handler(request: Request, exc: RequestValidationError):
+    now = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
     return JSONResponse(
         status_code=422,
         content={
@@ -45,13 +46,14 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             "message": "Lỗi: Dữ liệu đầu vào không hợp lệ hoặc sai định dạng quy định!",
             "data": None,
             "error": "ERR-VAL-422: Validation error at Request Body fields constraint layout.",
-            "timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "path": request.url.path
+            "timestamp": now,
+            "path": str(request.url.path)
         }
     )
 
 @app.exception_handler(Exception)
-async def global_exception_handler(request: Request, exc: Exception):
+async def global_error_handler(request: Request, exc: Exception):
+    now = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
     return JSONResponse(
         status_code=500,
         content={
@@ -59,8 +61,8 @@ async def global_exception_handler(request: Request, exc: Exception):
             "message": "Lỗi hệ thống nội bộ!",
             "data": None,
             "error": str(exc),
-            "timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "path": request.url.path
+            "timestamp": now,
+            "path": str(request.url.path)
         }
     )
 
@@ -79,99 +81,95 @@ def calculate_team_metrics():
     return (total, done, rate)
 
 @app.get("/tasks/analytics/dashboard")
-def get_dashboard_analytics():
+def get_dashboard_analytics(response: Response):
+    now = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
     metrics = calculate_team_metrics()
-    data_metrics = {
+    result = {
         "total_tasks": metrics[0],
         "completed_tasks": metrics[1],
         "completion_rate_percentage": metrics[2]
     }
-    return JSONResponse(
-        status_code=200,
-        content={
-            "statusCode": 200,
-            "message": "Lấy số liệu thống kê hiệu suất nhóm thành công!",
-            "data": data_metrics,
-            "error": None,
-            "timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "path": "/tasks/analytics/dashboard"
-        }
-    )
+    
+    response.status_code = 200
+    return {
+        "statusCode": 200,
+        "message": "Lấy số liệu thống kê hiệu suất nhóm thành công!",
+        "data": result,
+        "error": None,
+        "timestamp": now,
+        "path": "/tasks/analytics/dashboard"
+    }
 
 @app.get("/tasks/search")
-def search_tasks(keyword: str = "", status: str = ""):
-    result = []
+def search_tasks(response: Response, keyword: str = "", status: str = ""):
+    now = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+    search_result = []
+    
     for task in tasks_db:
-        is_match = True
+        match = True
         
         if keyword != "":
-            title_match = keyword.lower() in task["title"].lower()
-            assignee_match = keyword.lower() in task["assignee"].lower()
-            if not title_match and not assignee_match:
-                is_match = False
+            if keyword.lower() not in task["title"].lower() and keyword.lower() not in task["assignee"].lower():
+                match = False
                 
         if status != "":
             if task["status"] != status:
-                is_match = False
+                match = False
                 
-        if is_match == True:
-            result.append(task)
+        if match == True:
+            search_result.append(task)
             
-    data_search = {
-        "total": len(result),
-        "tasks": result
+    response.status_code = 200
+    return {
+        "statusCode": 200,
+        "message": "Tìm kiếm thành công",
+        "data": {
+            "total": len(search_result),
+            "tasks": search_result
+        },
+        "error": None,
+        "timestamp": now,
+        "path": "/tasks/search"
     }
-    
-    return JSONResponse(
-        status_code=200,
-        content={
-            "statusCode": 200,
-            "message": "Tìm kiếm thành công",
-            "data": data_search,
-            "error": None,
-            "timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "path": "/tasks/search"
-        }
-    )
 
 @app.get("/tasks")
-def get_all_tasks(status: str = None):
-    result = []
+def get_all_tasks(response: Response, status: str = None):
+    now = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+    list_tasks = []
+    
     if status != None:
         for task in tasks_db:
             if task["status"] == status:
-                result.append(task)
+                list_tasks.append(task)
     else:
         for task in tasks_db:
-            result.append(task)
+            list_tasks.append(task)
             
-    return JSONResponse(
-        status_code=200,
-        content={
-            "statusCode": 200,
-            "message": "Lấy danh sách công việc thành công!",
-            "data": result,
-            "error": None,
-            "timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "path": "/tasks"
-        }
-    )
+    response.status_code = 200
+    return {
+        "statusCode": 200,
+        "message": "Lấy danh sách công việc thành công!",
+        "data": list_tasks,
+        "error": None,
+        "timestamp": now,
+        "path": "/tasks"
+    }
 
 @app.post("/tasks")
-def create_task(task_in: TaskCreateSchema):
+def create_task(response: Response, task_in: TaskCreateSchema):
+    now = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+    
     for task in tasks_db:
         if task["title"] == task_in.title:
-            return JSONResponse(
-                status_code=400,
-                content={
-                    "statusCode": 400,
-                    "message": "Lỗi: Tiêu đề công việc này đã tồn tại trong nhóm!",
-                    "data": None,
-                    "error": "ERR-TASK-01: Task conflict: Title field duplicates an existing record.",
-                    "timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    "path": "/tasks"
-                }
-            )
+            response.status_code = 400
+            return {
+                "statusCode": 400,
+                "message": "Lỗi: Tiêu đề công việc này đã tồn tại trong nhóm!",
+                "data": None,
+                "error": "ERR-TASK-01: Task conflict: Title field duplicates an existing record.",
+                "timestamp": now,
+                "path": "/tasks"
+            }
             
     max_id = 0
     for task in tasks_db:
@@ -185,134 +183,121 @@ def create_task(task_in: TaskCreateSchema):
         "assignee": task_in.assignee,
         "priority": task_in.priority,
         "status": "todo",
-        "created_at": datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+        "created_at": now
     }
     tasks_db.append(new_task)
     
-    return JSONResponse(
-        status_code=201,
-        content={
-            "statusCode": 201,
-            "message": "Khởi tạo công việc mới thành công!",
-            "data": new_task,
-            "error": None,
-            "timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "path": "/tasks"
-        }
-    )
+    response.status_code = 201
+    return {
+        "statusCode": 201,
+        "message": "Khởi tạo công việc mới thành công!",
+        "data": new_task,
+        "error": None,
+        "timestamp": now,
+        "path": "/tasks"
+    }
 
 @app.get("/tasks/{task_id}")
-def get_task_detail(task_id: int):
+def get_task_detail(response: Response, task_id: int):
+    now = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+    
     for task in tasks_db:
         if task["id"] == task_id:
-            return JSONResponse(
-                status_code=200,
-                content={
-                    "statusCode": 200,
-                    "message": "Lấy chi tiết công việc thành công!",
-                    "data": task,
-                    "error": None,
-                    "timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    "path": f"/tasks/{task_id}"
-                }
-            )
+            response.status_code = 200
+            return {
+                "statusCode": 200,
+                "message": "Lấy chi tiết công việc thành công!",
+                "data": task,
+                "error": None,
+                "timestamp": now,
+                "path": "/tasks/" + str(task_id)
+            }
             
-    return JSONResponse(
-        status_code=404,
-        content={
-            "statusCode": 404,
-            "message": "Lỗi: Không tìm thấy ID công việc yêu cầu trong hệ thống!",
-            "data": None,
-            "error": "ERR-TASK-04: Resource missing error.",
-            "timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "path": f"/tasks/{task_id}"
-        }
-    )
+    response.status_code = 404
+    return {
+        "statusCode": 404,
+        "message": "Lỗi: Không tìm thấy ID công việc yêu cầu trong hệ thống!",
+        "data": None,
+        "error": "ERR-TASK-04: Resource missing error.",
+        "timestamp": now,
+        "path": "/tasks/" + str(task_id)
+    }
 
 @app.put("/tasks/{task_id}")
-def update_task_status(task_id: int, status_in: TaskStatusUpdateSchema):
+def update_task_status(response: Response, task_id: int, status_in: TaskStatusUpdateSchema):
+    now = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+    
     for task in tasks_db:
         if task["id"] == task_id:
             if task["status"] == "done":
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "statusCode": 400,
-                        "message": "Lỗi: Trạng thái công việc cập nhật không đúng quy định!",
-                        "data": None,
-                        "error": "ERR-TASK-04: Cannot update a task that is already done.",
-                        "timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-                        "path": f"/tasks/{task_id}"
-                    }
-                )
+                response.status_code = 400
+                return {
+                    "statusCode": 400,
+                    "message": "Lỗi: Trạng thái công việc cập nhật không đúng quy định!",
+                    "data": None,
+                    "error": "ERR-TASK-04: Cannot update a task that is already done.",
+                    "timestamp": now,
+                    "path": "/tasks/" + str(task_id)
+                }
             
-            valid_statuses = ["todo", "in_progress", "done"]
-            is_valid = False
-            for v in valid_statuses:
-                if status_in.status == v:
-                    is_valid = True
-            
-            if is_valid == False:
-                return JSONResponse(
-                    status_code=400,
-                    content={
-                        "statusCode": 400,
-                        "message": "Lỗi: Trạng thái công việc cập nhật không đúng quy định!",
-                        "data": None,
-                        "error": "ERR-TASK-03: Business logic error: Invalid task status value.",
-                        "timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-                        "path": f"/tasks/{task_id}"
-                    }
-                )
+            valid_status = False
+            if status_in.status == "todo" or status_in.status == "in_progress" or status_in.status == "done":
+                valid_status = True
+                
+            if valid_status == False:
+                response.status_code = 400
+                return {
+                    "statusCode": 400,
+                    "message": "Lỗi: Trạng thái công việc cập nhật không đúng quy định!",
+                    "data": None,
+                    "error": "ERR-TASK-03: Business logic error: Invalid task status value.",
+                    "timestamp": now,
+                    "path": "/tasks/" + str(task_id)
+                }
                 
             task["status"] = status_in.status
+            response.status_code = 200
+            return {
+                "statusCode": 200,
+                "message": "Cập nhật tiến độ công việc thành công!",
+                "data": task,
+                "error": None,
+                "timestamp": now,
+                "path": "/tasks/" + str(task_id)
+            }
             
-            return JSONResponse(
-                status_code=200,
-                content={
-                    "statusCode": 200,
-                    "message": "Cập nhật tiến độ công việc thành công!",
-                    "data": task,
-                    "error": None,
-                    "timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    "path": f"/tasks/{task_id}"
-                }
-            )
-            
-    return JSONResponse(
-        status_code=404,
-        content={
-            "statusCode": 404,
-            "message": "Lỗi: Không tìm thấy ID công việc yêu cầu trong hệ thống!",
-            "data": None,
-            "error": "ERR-TASK-04: Resource missing error.",
-            "timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "path": f"/tasks/{task_id}"
-        }
-    )
+    response.status_code = 404
+    return {
+        "statusCode": 404,
+        "message": "Lỗi: Không tìm thấy ID công việc yêu cầu trong hệ thống!",
+        "data": None,
+        "error": "ERR-TASK-04: Resource missing error.",
+        "timestamp": now,
+        "path": "/tasks/" + str(task_id)
+    }
 
 @app.delete("/tasks/{task_id}")
-def delete_task(task_id: int):
-    index_to_delete = -1
-    current_index = 0
+def delete_task(response: Response, task_id: int):
+    now = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+    found_index = -1
+    i = 0
+    
     for task in tasks_db:
         if task["id"] == task_id:
-            index_to_delete = current_index
-        current_index = current_index + 1
+            found_index = i
+        i = i + 1
         
-    if index_to_delete != -1:
-        tasks_db.pop(index_to_delete)
-        from fastapi import Response
-        return Response(status_code=204)
+    if found_index != -1:
+        tasks_db.pop(found_index)
+        response.status_code = 204
+        return None
         
-    return JSONResponse(
-        status_code=404,
-        content={
-            "statusCode": 404,
-            "message": "Lỗi: Không tìm thấy ID công việc yêu cầu trong hệ thống!",
-            "data": None,
-            "error": "ERR-TASK-04: Resource missing error.",
-            "timestamp": datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "path": f"/tasks/{task_id}"
-        }
-    )
+    response.status_code = 404
+    return {
+        "statusCode": 404,
+        "message": "Lỗi: Không tìm thấy ID công việc yêu cầu trong hệ thống!",
+        "data": None,
+        "error": "ERR-TASK-04: Resource missing error.",
+        "timestamp": now,
+        "path": "/tasks/" + str(task_id)
+    }
